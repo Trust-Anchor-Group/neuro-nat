@@ -1,5 +1,6 @@
 using System.Net;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
@@ -458,21 +459,27 @@ public sealed class MarkdownView : Decorator
 			return new Run(text);
 		}
 
-		TextBlock tb = new()
+		string label = string.IsNullOrWhiteSpace(text) ? url : text;
+		// A TextBlock's Tapped event loses the pointer to the enclosing SelectableTextBlock.
+		// A real link button owns the press and also supports keyboard activation.
+		HyperlinkButton link = new()
 		{
-			Text = string.IsNullOrWhiteSpace(text) ? url : text,
-			Foreground = this.Brush("Accent.Ink"),
-			TextDecorations = TextDecorations.Underline,
+			NavigateUri = uri,
+			Content = new TextBlock
+			{
+				Text = label,
+				Foreground = this.Brush("Accent.Ink"),
+				TextDecorations = TextDecorations.Underline,
+			},
+			Padding = new Thickness(0),
+			MinWidth = 0,
+			MinHeight = 0,
 			Cursor = new Cursor(StandardCursorType.Hand),
 		};
-		ToolTip.SetTip(tb, url);
-		tb.Tapped += async (_, _) =>
-		{
-			if (TopLevel.GetTopLevel(this) is TopLevel top)
-				await top.Launcher.LaunchUriAsync(uri);
-		};
+		AutomationProperties.SetName(link, label);
+		ToolTip.SetTip(link, url);
 
-		return new InlineUIContainer(tb) { BaselineAlignment = Avalonia.Media.BaselineAlignment.TextBottom };
+		return new InlineUIContainer(link) { BaselineAlignment = Avalonia.Media.BaselineAlignment.TextBottom };
 	}
 
 	private static readonly HttpClient images = new() { Timeout = TimeSpan.FromSeconds(20) };

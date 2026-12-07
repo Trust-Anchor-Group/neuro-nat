@@ -1,8 +1,12 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Neuro.Nat.App.Controls;
 using Neuro.Nat.App.ViewModels;
 using Neuro.Nat.App.Views;
 using Neuro.Nat.Engine;
@@ -175,6 +179,50 @@ public class NoticeTests
 		Capture(window, "inbox-done-" + tag);
 		Assert.Contains(s.Vm.Inbox.Rows, r => r.IsDone);
 		window.Close();
+	}
+
+	[AvaloniaFact]
+	public async Task IncomingEventLinkActivatesByMouseAndKeyboard()
+	{
+		const string url = "https://neuron.example/Events.md?id=42&view=details";
+		using Sample s = await SampleAsync();
+		s.Monitors.Attention.Preview(new NeuronNotification
+		{
+			Id = "event-link", AccountId = s.Admin, NeuronJid = "beta@prod.example", Received = DateTime.Now,
+			Markdown = $"Alert\n=====\n\nRead the [event details]({url}).\n\n| Information ||\n|:--|:--|\n| Event ID | Sample |",
+		});
+		s.Vm.ShowAttentionCommand.Execute(null);
+		s.Vm.Attention.Refresh();
+		s.Vm.Inbox.Refresh();
+		s.Vm.Inbox.SelectedRow = Assert.Single(s.Vm.Inbox.Rows, r => r.IsNotification);
+
+		MainWindow window = new() { DataContext = s.Vm, Width = 1280, Height = 800 };
+		window.Show();
+		try
+		{
+			Dispatcher.UIThread.RunJobs();
+			MarkdownView body = Assert.Single(window.GetVisualDescendants().OfType<MarkdownView>(), x => x.IsEffectivelyVisible);
+			HyperlinkButton link = Assert.Single(body.GetVisualDescendants().OfType<HyperlinkButton>());
+			Assert.Equal(new Uri(url), link.NavigateUri);
+
+			int activations = 0;
+			link.Click += (_, _) => activations++;
+
+			Point at = link.TranslatePoint(new Point(link.Bounds.Width / 2, link.Bounds.Height / 2), window)!.Value;
+			window.MouseMove(at);
+			window.MouseDown(at, MouseButton.Left);
+			window.MouseUp(at, MouseButton.Left);
+			Assert.Equal(1, activations);
+
+			Assert.True(link.Focus());
+			window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+			window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+			Assert.Equal(2, activations);
+		}
+		finally
+		{
+			window.Close();
+		}
 	}
 
 	[AvaloniaTheory]
