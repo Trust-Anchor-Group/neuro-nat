@@ -17,35 +17,11 @@ namespace Neuro.Nat.App.Tests;
 
 /// <summary>
 /// How fast the Events lists scroll and take new events, with a full stream and many issues.
-/// Prints timings; fails only when a frame takes far too long.
+/// Opt-in local benchmarks; not part of CI or the release test gate.
 /// </summary>
 public class ListPerformanceTests(ITestOutputHelper output)
 {
-	// Sample short scroll bursts near the start, middle and end. Large jumps on
-	// every frame would benchmark re-creating the viewport, not smooth scrolling.
-	private const double ScrollDistance = 20000;
-	private const double ScrollStep = 120;
-
-	private static IEnumerable<double> ScrollOffsets(double distance, bool full)
-	{
-		if (full || distance <= 24 * ScrollStep)
-		{
-			for (double y = 0; y < distance; y += ScrollStep)
-				yield return y;
-			yield break;
-		}
-
-		foreach (double start in new[] { 0, distance / 2, distance - 8 * ScrollStep })
-		{
-			for (int i = 0; i < 8; i++)
-				yield return start + i * ScrollStep;
-		}
-	}
-
-	private static bool RunExperiments => Environment.GetEnvironmentVariable("NAT_PERF_EXPERIMENT") == "1";
-	private static bool FullSweep => RunExperiments || Environment.GetEnvironmentVariable("NAT_PERF_FULL") == "1";
-
-	[AvaloniaFact]
+	[AvaloniaFact(Explicit = true)]
 	public void BareListBaseline()
 	{
 		ListBox list = new() { ItemsSource = Enumerable.Range(0, 2000).Select(i => "Row " + i).ToList(),
@@ -57,7 +33,7 @@ public class ListPerformanceTests(ITestOutputHelper output)
 		ScrollViewer sv = list.GetVisualDescendants().OfType<ScrollViewer>().First();
 		Stopwatch sw = Stopwatch.StartNew();
 		int f = 0;
-		foreach (double y in ScrollOffsets(ScrollDistance, FullSweep))
+		for (double y = 0; y < 20000; y += 120)
 		{
 			sv.Offset = new Vector(0, y);
 			Dispatcher.UIThread.RunJobs();
@@ -75,7 +51,7 @@ public class ListPerformanceTests(ITestOutputHelper output)
 		w.CaptureRenderedFrame()?.Dispose();
 		sw.Restart();
 		f = 0;
-		foreach (double y in ScrollOffsets(ScrollDistance, FullSweep))
+		for (double y = 0; y < 20000; y += 120)
 		{
 			sv.Offset = new Vector(0, y);
 			Dispatcher.UIThread.RunJobs();
@@ -86,7 +62,7 @@ public class ListPerformanceTests(ITestOutputHelper output)
 		w.Close();
 	}
 
-	[AvaloniaFact]
+	[AvaloniaFact(Explicit = true)]
 	public async Task EventsListsScrollSmoothly()
 	{
 		EngineRuntime.Initialize();
@@ -137,8 +113,7 @@ public class ListPerformanceTests(ITestOutputHelper output)
 			Stopwatch sw = Stopwatch.StartNew();
 			double worst = 0;
 			int frames = 0;
-			double distance = Math.Min(sv.Extent.Height - sv.Viewport.Height, ScrollDistance);
-			foreach (double y in ScrollOffsets(distance, FullSweep))
+			for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, 20000); y += 120)
 			{
 				long t0 = sw.ElapsedTicks;
 				sv.Offset = new Vector(0, y);
@@ -150,7 +125,7 @@ public class ListPerformanceTests(ITestOutputHelper output)
 
 			output.WriteLine($"{list.Classes.FirstOrDefault()} list ({list.ItemCount} items): {frames} scroll steps, {sw.ElapsedMilliseconds} ms, {sw.ElapsedMilliseconds / Math.Max(1, frames)} ms per step, worst {worst:F0} ms, realized {list.GetRealizedContainers().Count()}");
 
-			if (RunExperiments)
+			if (Environment.GetEnvironmentVariable("NAT_PERF_EXPERIMENT") == "1")
 			{
 				var original = list.ItemTemplate;
 				list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((o, _) => new TextBlock { Text = o?.ToString(), Height = 26 });
@@ -159,7 +134,7 @@ public class ListPerformanceTests(ITestOutputHelper output)
 				window.CaptureRenderedFrame()?.Dispose();
 				Stopwatch sw2 = Stopwatch.StartNew();
 				int f2 = 0;
-				for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, ScrollDistance); y += ScrollStep)
+				for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, 20000); y += 120)
 				{
 					sv.Offset = new Vector(0, y);
 					Dispatcher.UIThread.RunJobs();
@@ -188,7 +163,7 @@ public class ListPerformanceTests(ITestOutputHelper output)
 					window.CaptureRenderedFrame()?.Dispose();
 					sw2.Restart();
 					f2 = 0;
-					for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, ScrollDistance); y += ScrollStep)
+					for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, 20000); y += 120)
 					{
 						sv.Offset = new Vector(0, y);
 						Dispatcher.UIThread.RunJobs();

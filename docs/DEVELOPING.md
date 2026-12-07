@@ -30,6 +30,12 @@ dotnet test Neuro.Nat.slnx
 Tests that need a Neuron skip by themselves and name the keys they miss. Render tests write
 pictures to `.impeccable/review`, which git ignores: look at them after a change to a screen.
 
+The Events scroll benchmarks are opt-in and do not run in CI or on release tags:
+
+```powershell
+dotnet run --project tests/Neuro.Nat.App.Tests --configuration Release -- -class Neuro.Nat.App.Tests.ListPerformanceTests -explicit only
+```
+
 ## The local test Neuron
 
 Live tests run against a Neuron of your own on this computer, the instance `NeuroAA`. How to set it
