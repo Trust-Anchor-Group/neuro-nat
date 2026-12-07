@@ -1,5 +1,9 @@
 # NAT changelog
 
+## 0.8.2
+
+- **Open links in incoming event notifications.** Click an inline link or focus it and press Enter.
+
 ## 0.8.1
 
 - **View charts in Chat admin and runbooks.** Numeric line, curve, and scatter plots appear inline, including plots with multiple series.
