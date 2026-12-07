@@ -74,7 +74,10 @@ public class AppUpdateTests
 			using (StreamWriter writer = new(zip.CreateEntry("Neuro.Nat.nuspec").Open()))
 				writer.Write("<package><metadata><id>Neuro.Nat</id><version>2.0.0</version></metadata></package>");
 
-			using VelopackUpdates updates = new(new UpdateManager(feed, locator: new TestVelopackLocator("Neuro.Nat", "1.0.0", packages)));
+			// The fixture is a Windows feed even when the test runs on Linux.
+			using VelopackUpdates updates = new(new UpdateManager(feed,
+				new UpdateOptions { ExplicitChannel = "win" },
+				new TestVelopackLocator("Neuro.Nat", "1.0.0", packages)));
 			List<AppUpdatePhase> phases = [];
 			updates.Changed += (_, _) => phases.Add(updates.Status.Phase);
 

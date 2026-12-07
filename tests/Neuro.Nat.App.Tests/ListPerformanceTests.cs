@@ -21,23 +21,47 @@ namespace Neuro.Nat.App.Tests;
 /// </summary>
 public class ListPerformanceTests(ITestOutputHelper output)
 {
+	// Sample short scroll bursts near the start, middle and end. Large jumps on
+	// every frame would benchmark re-creating the viewport, not smooth scrolling.
+	private const double ScrollDistance = 20000;
+	private const double ScrollStep = 120;
+
+	private static IEnumerable<double> ScrollOffsets(double distance, bool full)
+	{
+		if (full || distance <= 24 * ScrollStep)
+		{
+			for (double y = 0; y < distance; y += ScrollStep)
+				yield return y;
+			yield break;
+		}
+
+		foreach (double start in new[] { 0, distance / 2, distance - 8 * ScrollStep })
+		{
+			for (int i = 0; i < 8; i++)
+				yield return start + i * ScrollStep;
+		}
+	}
+
+	private static bool RunExperiments => Environment.GetEnvironmentVariable("NAT_PERF_EXPERIMENT") == "1";
+	private static bool FullSweep => RunExperiments || Environment.GetEnvironmentVariable("NAT_PERF_FULL") == "1";
+
 	[AvaloniaFact]
 	public void BareListBaseline()
 	{
 		ListBox list = new() { ItemsSource = Enumerable.Range(0, 2000).Select(i => "Row " + i).ToList(),
-			ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((o, _) => new TextBlock { Text = o, Height = 26 }) };
+			ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((o, _) => new TextBlock { Text = o, Height = 26, FontFamily = new("avares://Avalonia.Fonts.Inter/Assets#Inter") }) };
 		Window w = new() { Width = 800, Height = 600, Content = list };
 		w.Show();
 		Dispatcher.UIThread.RunJobs();
-		w.CaptureRenderedFrame();
+		w.CaptureRenderedFrame()?.Dispose();
 		ScrollViewer sv = list.GetVisualDescendants().OfType<ScrollViewer>().First();
 		Stopwatch sw = Stopwatch.StartNew();
 		int f = 0;
-		for (double y = 0; y < 20000; y += 120)
+		foreach (double y in ScrollOffsets(ScrollDistance, FullSweep))
 		{
 			sv.Offset = new Vector(0, y);
 			Dispatcher.UIThread.RunJobs();
-			w.CaptureRenderedFrame();
+			w.CaptureRenderedFrame()?.Dispose();
 			f++;
 		}
 		output.WriteLine($"Bare list in a bare window: {sw.ElapsedMilliseconds / f} ms per step");
@@ -48,14 +72,14 @@ public class ListPerformanceTests(ITestOutputHelper output)
 		Avalonia.Styling.Container.SetSizing(root, Avalonia.Styling.ContainerSizing.Width);
 		w.Content = root;
 		Dispatcher.UIThread.RunJobs();
-		w.CaptureRenderedFrame();
+		w.CaptureRenderedFrame()?.Dispose();
 		sw.Restart();
 		f = 0;
-		for (double y = 0; y < 20000; y += 120)
+		foreach (double y in ScrollOffsets(ScrollDistance, FullSweep))
 		{
 			sv.Offset = new Vector(0, y);
 			Dispatcher.UIThread.RunJobs();
-			w.CaptureRenderedFrame();
+			w.CaptureRenderedFrame()?.Dispose();
 			f++;
 		}
 		output.WriteLine($"Same list inside a size container: {sw.ElapsedMilliseconds / f} ms per step");
@@ -95,14 +119,14 @@ public class ListPerformanceTests(ITestOutputHelper output)
 			Dispatcher.UIThread.RunJobs();
 			await Task.Delay(30);
 		}
-		window.CaptureRenderedFrame();
+		window.CaptureRenderedFrame()?.Dispose();
 		output.WriteLine($"Stream {vm.Events.Stream.Count}, issues {vm.Events.Issues.Count}");
 
 		Stopwatch idle = Stopwatch.StartNew();
 		for (int i = 0; i < 20; i++)
 		{
 			Dispatcher.UIThread.RunJobs();
-			window.CaptureRenderedFrame();
+			window.CaptureRenderedFrame()?.Dispose();
 		}
 		output.WriteLine($"Capturing a frame with nothing changed: {idle.ElapsedMilliseconds / 20} ms");
 
@@ -113,32 +137,33 @@ public class ListPerformanceTests(ITestOutputHelper output)
 			Stopwatch sw = Stopwatch.StartNew();
 			double worst = 0;
 			int frames = 0;
-			for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, 20000); y += 120)
+			double distance = Math.Min(sv.Extent.Height - sv.Viewport.Height, ScrollDistance);
+			foreach (double y in ScrollOffsets(distance, FullSweep))
 			{
 				long t0 = sw.ElapsedTicks;
 				sv.Offset = new Vector(0, y);
 				Dispatcher.UIThread.RunJobs();
-				window.CaptureRenderedFrame();
+				window.CaptureRenderedFrame()?.Dispose();
 				worst = Math.Max(worst, (sw.ElapsedTicks - t0) * 1000.0 / Stopwatch.Frequency);
 				frames++;
 			}
 
 			output.WriteLine($"{list.Classes.FirstOrDefault()} list ({list.ItemCount} items): {frames} scroll steps, {sw.ElapsedMilliseconds} ms, {sw.ElapsedMilliseconds / Math.Max(1, frames)} ms per step, worst {worst:F0} ms, realized {list.GetRealizedContainers().Count()}");
 
-			if (Environment.GetEnvironmentVariable("NAT_PERF_EXPERIMENT") == "1")
+			if (RunExperiments)
 			{
 				var original = list.ItemTemplate;
 				list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((o, _) => new TextBlock { Text = o?.ToString(), Height = 26 });
 				sv.Offset = default;
 				Dispatcher.UIThread.RunJobs();
-				window.CaptureRenderedFrame();
+				window.CaptureRenderedFrame()?.Dispose();
 				Stopwatch sw2 = Stopwatch.StartNew();
 				int f2 = 0;
-				for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, 20000); y += 120)
+				for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, ScrollDistance); y += ScrollStep)
 				{
 					sv.Offset = new Vector(0, y);
 					Dispatcher.UIThread.RunJobs();
-					window.CaptureRenderedFrame();
+					window.CaptureRenderedFrame()?.Dispose();
 					f2++;
 				}
 				output.WriteLine($"   same list, one plain TextBlock per row: {sw2.ElapsedMilliseconds / Math.Max(1, f2)} ms per step");
@@ -160,14 +185,14 @@ public class ListPerformanceTests(ITestOutputHelper output)
 					});
 					sv.Offset = default;
 					Dispatcher.UIThread.RunJobs();
-					window.CaptureRenderedFrame();
+					window.CaptureRenderedFrame()?.Dispose();
 					sw2.Restart();
 					f2 = 0;
-					for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, 20000); y += 120)
+					for (double y = 0; y < Math.Min(sv.Extent.Height - sv.Viewport.Height, ScrollDistance); y += ScrollStep)
 					{
 						sv.Offset = new Vector(0, y);
 						Dispatcher.UIThread.RunJobs();
-						window.CaptureRenderedFrame();
+						window.CaptureRenderedFrame()?.Dispose();
 						f2++;
 					}
 					output.WriteLine($"   five TextBlocks per row, classes [{string.Join(",", classes)}]: {sw2.ElapsedMilliseconds / Math.Max(1, f2)} ms per step");
@@ -188,7 +213,7 @@ public class ListPerformanceTests(ITestOutputHelper output)
 			vm.Events.Flush();
 			flushOnly += flush.ElapsedMilliseconds - f0;
 			Dispatcher.UIThread.RunJobs();
-			window.CaptureRenderedFrame();
+			window.CaptureRenderedFrame()?.Dispose();
 		}
 		output.WriteLine($"Flush itself: {flushOnly / 10} ms per batch");
 		output.WriteLine($"10 batches of 50 new events: {flush.ElapsedMilliseconds} ms, {flush.ElapsedMilliseconds / 10} ms per batch");
