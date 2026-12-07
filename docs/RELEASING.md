@@ -12,13 +12,12 @@
    git push origin v0.5.0
    ```
 
-3. GitHub builds it. The `Release` workflow runs the tests, packs the installer and the update
-   packages, and uploads them as a GitHub release. Velopack embeds the tagged version’s changelog
+3. GitHub builds it. The Release workflow checks the tag, project version and changelog, then packs and uploads the Windows installer and update packages. Velopack embeds the tagged version’s changelog
    section in the update package and uses it as the GitHub release description.
 
 A tag that is not a full version, such as `v0.3` or `release-1`, is refused with a message.
 
-Every push and pull request also runs the `CI` workflow: build and the tests that need no Neuron.
+The separate `CI` workflow runs on pushes and pull requests. Wait for it to pass before tagging.
 
 ## What the release holds
 

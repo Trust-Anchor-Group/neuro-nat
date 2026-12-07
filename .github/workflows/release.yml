@@ -1,6 +1,5 @@
-# Releases NAT when a version tag such as v0.2.0 is pushed: tests first, then the Windows
-# installer and update packages, uploaded as a GitHub release that installed copies update from.
-# If a test fails, nothing is released.
+# Packages and publishes the Windows installer and updates on version tags.
+# Build and test coverage live in the separate CI workflow.
 name: Release
 
 on:
@@ -19,49 +18,38 @@ env:
   VPK_VERSION: "1.2.161" # keep in step with Velopack in Directory.Packages.props
 
 jobs:
-  test:
-    name: Test
-    runs-on: windows-latest
-    timeout-minutes: 40
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - name: Check the tag
-        id: version
-        shell: pwsh
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          $tag = $env:TAG
-          if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') {
-            Write-Output "::error::The tag '$tag' is not a full version. Use a tag such as v0.2.0 (v, then major.minor.patch)."
-            exit 1
-          }
-          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
-
-      - name: Check out
-        uses: actions/checkout@v4.2.2
-
-      - name: Set up .NET (version from global.json)
-        uses: actions/setup-dotnet@v4.3.1
-        with:
-          global-json-file: global.json
-
-      - name: Test
-        run: dotnet test Neuro.Nat.slnx --configuration Release
-
   release:
     name: Build and upload the release
-    needs: test
     runs-on: windows-latest
     timeout-minutes: 40
     permissions:
       contents: write
-    env:
-      VERSION: ${{ needs.test.outputs.version }}
     steps:
       - name: Check out
         uses: actions/checkout@v4.2.2
+
+      - name: Validate release metadata
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:TAG -cnotmatch '^v(\d+\.\d+\.\d+)$') {
+            throw "The tag '$env:TAG' is not a full version. Use a tag such as v0.2.0."
+          }
+          $version = $Matches[1]
+          $props = [xml](Get-Content -LiteralPath Directory.Build.props -Raw)
+          $versions = $props.SelectNodes('/Project/PropertyGroup/Version')
+          if ($versions.Count -ne 1 -or $versions[0].InnerText -ne $version) {
+            throw "Directory.Build.props must set Version to $version for tag $env:TAG."
+          }
+          $changelog = Get-Content -LiteralPath CHANGELOG.md -Raw -Encoding utf8
+          $escapedVersion = [regex]::Escape($version)
+          $sections = [regex]::Matches($changelog, "(?ms)^## $escapedVersion[ \t]*\r?\n(?<notes>.*?)(?=^##[ \t]+|\z)")
+          if ($sections.Count -ne 1 -or [string]::IsNullOrWhiteSpace($sections[0].Groups['notes'].Value)) {
+            throw "CHANGELOG.md must have one nonempty section headed '## $version' for this release."
+          }
+          $sections[0].Groups['notes'].Value.Trim() | Set-Content -LiteralPath release-notes.md -Encoding utf8NoBOM
+          "VERSION=$version" >> $env:GITHUB_ENV
 
       - name: Set up .NET (version from global.json)
         uses: actions/setup-dotnet@v4.3.1
@@ -70,17 +58,6 @@ jobs:
 
       - name: Install the Velopack CLI
         run: dotnet tool install --global vpk --version ${{ env.VPK_VERSION }}
-
-      - name: Read the changelog for the tagged version
-        shell: pwsh
-        run: |
-          $changelog = Get-Content -LiteralPath CHANGELOG.md -Raw -Encoding utf8
-          $version = [regex]::Escape($env:VERSION)
-          $sections = [regex]::Matches($changelog, "(?ms)^## $version[ \t]*\r?\n(?<notes>.*?)(?=^##[ \t]+|\z)")
-          if ($sections.Count -ne 1 -or [string]::IsNullOrWhiteSpace($sections[0].Groups['notes'].Value)) {
-            throw "CHANGELOG.md must have one nonempty section headed '## $env:VERSION' for this release."
-          }
-          $sections[0].Groups['notes'].Value.Trim() | Set-Content -LiteralPath release-notes.md -Encoding utf8NoBOM
 
       - name: Read the repository address
         id: repo
