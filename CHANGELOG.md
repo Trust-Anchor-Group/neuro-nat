@@ -1,6 +1,6 @@
 # NAT changelog
 
-## 0.8.2
+## 0.8.4
 
 - **Open links in incoming event notifications.** Click an inline link or focus it and press Enter.
 
